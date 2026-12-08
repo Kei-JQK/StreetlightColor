@@ -31,7 +31,7 @@ namespace StreetlightColor
     {
         public const string Guid = "keijqk.streetlightcolor";
         public const string Name = "Streetlight Color";
-        public const string Version = "0.1.1";
+        public const string Version = "0.2.0";
 
         internal static Plugin Instance;
 
@@ -63,19 +63,20 @@ namespace StreetlightColor
             Red = Config.Bind<int>(
                 "Streetlight", "Red", 231,
                 "Red part of the lamp colour, 0-255. 231 with Green 217 and Blue 171 is the vanilla warm white. " +
-                "255 0 0 is red, 0 255 255 is cyan. Type a number (0-255).");
+                "Drag the slider; the preview on the right shows the mixed colour.");
 
             Green = Config.Bind<int>(
                 "Streetlight", "Green", 217,
                 "Green part of the lamp colour, 0-255. Changes are applied to every street lamp already in the " +
-                "world, and to new ones as the road loads. Type a number (0-255).");
+                "world, and to new ones as the road loads. Drag the slider (0-255).");
 
             Blue = Config.Bind<int>(
                 "Streetlight", "Blue", 171,
                 "Blue part of the lamp colour, 0-255. The bulb's glow (bloom) follows the same colour. " +
-                "Type a number (0-255).");
+                "Drag the slider (0-255).");
 
             ColorTicker.Install();
+            RgbSettingsUi.Install();
             Log.LogInfo(Name + " " + Version + " loaded: RGB " + Red.Value + "," + Green.Value + "," + Blue.Value);
         }
     }
@@ -127,6 +128,7 @@ namespace StreetlightColor
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            RgbSettingsUi.Install();   // RevaMP may have loaded after this plugin's Awake
             if (_instance != null) _instance.ForgetScene();
             Ensure();
         }

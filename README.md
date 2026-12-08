@@ -1,10 +1,11 @@
 # Streetlight Color — street lamp RGB colours for The Long Drive (RevaMP / BepInEx)
 
-Version **0.1.1** · Target: The Long Drive beta **2024.11.26b_test**, TLD RevaMP **0.69.5**, BepInEx **5.4.23.5**  
+Version **0.2.0** · Target: The Long Drive beta **2024.11.26b_test**, TLD RevaMP **0.69.5**, BepInEx **5.4.23.5**  
 Plugin GUID: `keijqk.streetlightcolor` · Licence: GPL-3.0 · [Changelog](CHANGELOG.md)
 
-Recolour every street lamp on the road with three 0–255 RGB numbers. The pole's bulb, the light cast on the road,
-and the bloom halo around the bulb all follow the colour. Changes apply live, no restart.
+Recolour every street lamp on the road with three 0–255 RGB sliders. The bulb, the light cast on the road, and
+the bloom halo around the bulb all follow the colour; a preview swatch on the right shows the mixed colour and its
+hex value. Changes apply live, no restart.
 
 ![Comparison](screenshots/comparison.png)
 
@@ -21,16 +22,20 @@ Open **Mods → Streetlight Color → Settings** (in the main menu's mods list).
 | Setting | Meaning | Vanilla | Default |
 | --- | --- | --- | --- |
 | `Enabled` | Whole mod on/off; turning it off restores the game's colours immediately | on | on |
-| `Red` | Red channel, 0–255 | 231 | 231 |
-| `Green` | Green channel, 0–255 | 217 | 217 |
-| `Blue` | Blue channel, 0–255 | 171 | 171 |
+| `Red` | Red channel, 0–255 slider | 231 | 231 |
+| `Green` | Green channel, 0–255 slider | 217 | 217 |
+| `Blue` | Blue channel, 0–255 slider | 171 | 171 |
 
-The defaults (231/217/171) are the vanilla warm sodium white, so a fresh install looks unchanged. Values outside
-0–255 are clamped; non-numbers are rejected by the settings field and the old value returns.
+The defaults (231/217/171) are the vanilla warm sodium white, so a fresh install looks unchanged. The three rows
+are real sliders with a gradient track, a value readout, and one preview swatch on the right of the section; drag a
+slider and the lamp colour and preview update immediately. The preview also shows the current hex value.
 
-The keys deliberately have no `AcceptableValueRange`: RevaMP's settings card then draws a typed input field instead
-of a `− value +` stepper, which makes entering an arbitrary 0–255 value practical. The config lives at
-`BepInEx\config\keijqk.streetlightcolor.cfg`.
+The slider rows are drawn by a small Harmony prefix on RevaMP's private `ModsScreen.Control` method, and the
+section preview by a postfix on `OpenModSettings`. They only change this mod's three entries; every other mod's
+settings use RevaMP's normal controls. If a future RevaMP renames those methods, the patch is skipped, a warning is
+logged, and the rows fall back to the normal BepInEx config fields; the lamp recolouring itself keeps working.
+Without RevaMP there is no mods settings card at all, but the mod still recolours lamps from its config file. The
+values are saved in `BepInEx\config\keijqk.streetlightcolor.cfg`.
 
 ## What it changes
 
@@ -52,8 +57,9 @@ bulb keeps its original HDR brightness, so cyan/red/purple still glow instead of
 
 Every bulb that uses the same source material shares **one** private copy (`Izzo (StreetlightColor)`), not one per
 lamp, and no other mesh using `Izzo` is tinted. The copy is destroyed when the lamps go away, when the mod is
-disabled, or when a scene loads; the mod also releases copies left behind by an unloaded road chunk. No Harmony
-patches, no game files, no saves.
+disabled, or when a scene loads; the mod also releases copies left behind by an unloaded road chunk. No game code is
+patched, no game files are changed and no save data is touched; the only Harmony patch draws the slider rows in
+RevaMP's settings card.
 
 New road chunks: a once-a-second scan finds new lamps and colours them. Scene loads rebuild the runner through a
 static `sceneLoaded` callback and drop the old world's lamps and material copies. Turning `Enabled` off restores
@@ -61,18 +67,20 @@ the original light colour, puts the original materials back and destroys the cop
 
 ## Install
 
-Unzip `StreetlightColor-0.1.1.zip` into the game root (the folder containing `TheLongDrive.exe`). It adds:
+Unzip `StreetlightColor-0.2.0.zip` into the game root (the folder containing `TheLongDrive.exe`). It adds:
 
 ```
 <game folder>\BepInEx\plugins\StreetlightColor\StreetlightColor.dll
 ```
 
 You can also drop the DLL into any one subfolder of `BepInEx\plugins\`. Do not install two copies.
+No separate Harmony download is needed: the slider patch uses the `0Harmony.dll` that ships with BepInEx 5.
 
 Check `BepInEx\LogOutput.log` for:
 
 ```
-[Info   :Streetlight Color] Streetlight Color 0.1.1 loaded: RGB 0,200,255
+[Info   :Streetlight Color] Streetlight Color 0.2.0 loaded: RGB 0,200,255
+[Info   :Streetlight Color] RGB sliders and colour preview installed into the RevaMP settings card
 [Info   :Streetlight Color] tracking 54 street lamps
 [Info   :Streetlight Color] applied RGB 0,200,255 to 54 street lamps (1 shared bulb material(s))
 ```
@@ -95,8 +103,8 @@ API, and is not required for joining. Agree on the same RGB if everyone wants th
 powershell -ExecutionPolicy Bypass -File build.ps1 -Deploy
 ```
 
-Uses the .NET Framework `csc.exe` (C# 5), references the game's `Managed` assemblies and BepInEx. Source:
-`Plugin.cs`; the diagnostic/screenshot harness is `test\TestHarness.cs` (not shipped).
+Uses the .NET Framework `csc.exe` (C# 5), references the game's `Managed` assemblies, BepInEx and Harmony. Source:
+`Plugin.cs` and `SettingsUi.cs`; the diagnostic/screenshot harness is `test\TestHarness.cs` (not shipped).
 
 ## Uninstall
 

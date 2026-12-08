@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- The three RGB rows in the RevaMP settings card are now sliders with a gradient track and a numeric readout,
+  replacing the typed input fields.
+- Added a live colour preview at the right of the RGB section, with the current hex value under the swatch.
+- The sliders and preview are drawn by a Harmony prefix on RevaMP's `ModsScreen.Control` method; other mods'
+  settings are untouched. If the method is unavailable, the rows fall back to the normal config fields.
+- Dragging a slider postpones the BepInEx config write until the drag ends, so a drag does not write the config
+  file once per step.
+- The lamp's material and scene cleanup from 0.1.1 is unchanged.
+
 ## 0.1.1
 
 - Fixed the material leak: all street lamps that use the same source bulb material now share one private

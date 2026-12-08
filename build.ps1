@@ -50,14 +50,23 @@ $refs = @(
   (Join-Path $managed 'Assembly-CSharp.dll'),
   (Join-Path $managed 'UnityEngine.dll'),
   (Join-Path $managed 'UnityEngine.CoreModule.dll'),
-  (Join-Path $managed 'UnityEngine.PhysicsModule.dll')
+  (Join-Path $managed 'UnityEngine.PhysicsModule.dll'),
+  (Join-Path $managed 'UnityEngine.UI.dll'),
+  (Join-Path $managed 'UnityEngine.UIModule.dll'),
+  (Join-Path $managed 'UnityEngine.TextCoreFontEngineModule.dll'),
+  (Join-Path $managed 'Unity.TextMeshPro.dll'),
+  (Join-Path $core 'BepInEx.dll'),
+  (Join-Path $core '0Harmony.dll')
 )
-$refs += (Join-Path $core 'BepInEx.dll')
 foreach ($r in $refs) { if (-not (Test-Path $r)) { throw "missing reference: $r" } }
+
+$sources = @($src)
+$settingsUi = Join-Path $PSScriptRoot 'SettingsUi.cs'
+if (Test-Path $settingsUi) { $sources += $settingsUi }
 
 $args = @('/target:library', '/platform:anycpu', '/optimize+', '/nologo', '/warn:4', '/nostdlib+', '/noconfig', "/out:$dll")
 foreach ($r in $refs) { $args += "/r:$r" }
-$args += $src
+$args += $sources
 
 & $csc $args
 if ($LASTEXITCODE -ne 0) { throw "compile failed ($LASTEXITCODE)" }
