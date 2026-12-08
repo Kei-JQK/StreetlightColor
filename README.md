@@ -1,7 +1,7 @@
 # Streetlight Color — street lamp RGB colours for The Long Drive (RevaMP / BepInEx)
 
-Version **0.1.0** · Target: The Long Drive beta **2024.11.26b_test**, TLD RevaMP **0.69.5**, BepInEx **5.4.23.5**  
-Plugin GUID: `keijqk.streetlightcolor` · Licence: GPL-3.0
+Version **0.1.1** · Target: The Long Drive beta **2024.11.26b_test**, TLD RevaMP **0.69.5**, BepInEx **5.4.23.5**  
+Plugin GUID: `keijqk.streetlightcolor` · Licence: GPL-3.0 · [Changelog](CHANGELOG.md)
 
 Recolour every street lamp on the road with three 0–255 RGB numbers. The pole's bulb, the light cast on the road,
 and the bloom halo around the bulb all follow the colour. Changes apply live, no restart.
@@ -47,8 +47,8 @@ Light.color             = the configured RGB
 material._EmissionColor = original emission * (configured RGB / original light colour)
 ```
 
-At the default RGB the emission is exactly the vanilla value per channel. For custom colours the bulb keeps its
-original HDR brightness, so cyan/red/purple still glow instead of turning muddy.
+At the default RGB the emission matches the vanilla value per channel to 8-bit rounding. For custom colours the
+bulb keeps its original HDR brightness, so cyan/red/purple still glow instead of turning muddy.
 
 Every bulb that uses the same source material shares **one** private copy (`Izzo (StreetlightColor)`), not one per
 lamp, and no other mesh using `Izzo` is tinted. The copy is destroyed when the lamps go away, when the mod is
@@ -61,7 +61,7 @@ the original light colour, puts the original materials back and destroys the cop
 
 ## Install
 
-Unzip `StreetlightColor-0.1.0.zip` into the game root (the folder containing `TheLongDrive.exe`). It adds:
+Unzip `StreetlightColor-0.1.1.zip` into the game root (the folder containing `TheLongDrive.exe`). It adds:
 
 ```
 <game folder>\BepInEx\plugins\StreetlightColor\StreetlightColor.dll
@@ -72,7 +72,7 @@ You can also drop the DLL into any one subfolder of `BepInEx\plugins\`. Do not i
 Check `BepInEx\LogOutput.log` for:
 
 ```
-[Info   :Streetlight Color] Streetlight Color 0.1.0 loaded: RGB 0,200,255
+[Info   :Streetlight Color] Streetlight Color 0.1.1 loaded: RGB 0,200,255
 [Info   :Streetlight Color] tracking 54 street lamps
 [Info   :Streetlight Color] applied RGB 0,200,255 to 54 street lamps (1 shared bulb material(s))
 ```

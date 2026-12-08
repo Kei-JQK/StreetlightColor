@@ -31,7 +31,7 @@ namespace StreetlightColor
     {
         public const string Guid = "keijqk.streetlightcolor";
         public const string Name = "Streetlight Color";
-        public const string Version = "0.1.0";
+        public const string Version = "0.1.1";
 
         internal static Plugin Instance;
 
