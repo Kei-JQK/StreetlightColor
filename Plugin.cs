@@ -20,9 +20,11 @@ namespace StreetlightColor
     ///   material._EmissionColor  the HDR glow of the bulb itself, which the game's bloom
     ///                        turns into the bright halo around the lamp.
     ///
-    /// This plugin only writes those two things. It creates a private material instance
-    /// for each bulb, so recolouring does not tint any other mesh that shares the original
-    /// "Izzo" material. No Harmony patches, no game files, no save data.
+    /// This plugin only writes those two things. Every bulb that uses the same source
+    /// material shares one private copy of it, so recolouring does not tint other meshes
+    /// and does not create 54 material objects. The copies and the renderer references are
+    /// released when the lamps go away, when the mod is disabled, or when the scene loads.
+    /// No Harmony patches, no game files, no save data.
     /// </summary>
     [BepInPlugin(Guid, Name, Version)]
     public class Plugin : BaseUnityPlugin
@@ -94,12 +96,20 @@ namespace StreetlightColor
         {
             public Light Light;
             public Color BaseLightColor;
-            public readonly List<Material> Materials = new List<Material>();
-            public readonly List<Color> BaseEmissions = new List<Color>();
+            public Renderer[] Renderers;
+            public Material[][] Originals;
+            public readonly List<int> CloneIds = new List<int>();
         }
 
         private readonly Dictionary<int, Lamp> _lamps = new Dictionary<int, Lamp>();
         private readonly List<int> _dead = new List<int>();
+
+        // One private copy per source bulb material, shared by every lamp that uses it.
+        // Keyed by the source material's instance id.
+        private readonly Dictionary<int, Material> _clones = new Dictionary<int, Material>();
+        private readonly Dictionary<int, Color> _cloneEmissions = new Dictionary<int, Color>();
+        private readonly Dictionary<int, Color> _cloneBaseLights = new Dictionary<int, Color>();
+
         private int _lastR = -1, _lastG = -1, _lastB = -1;
         private bool _lastEnabled = true;
         private float _nextScan;
@@ -121,9 +131,10 @@ namespace StreetlightColor
             Ensure();
         }
 
-        /// <summary>The old scene's lamps are gone; find the new scene's (and rebuild their material instances).</summary>
+        /// <summary>The old scene's lamps are gone; drop the material copies with them.</summary>
         private void ForgetScene()
         {
+            DestroyClones();
             _lamps.Clear();
             _lastR = _lastG = _lastB = -1;
             _nextScan = 0f;
@@ -145,7 +156,11 @@ namespace StreetlightColor
 
         private void OnDestroy()
         {
-            if (ReferenceEquals(_instance, this)) _instance = null;
+            if (ReferenceEquals(_instance, this))
+            {
+                DestroyClones();
+                _instance = null;
+            }
         }
 
         private void Update()
@@ -203,22 +218,52 @@ namespace StreetlightColor
 
                 Transform bulb = light.transform.parent;
                 if (bulb == null) continue;
+
                 var lamp = new Lamp { Light = light, BaseLightColor = light.color };
                 var renderers = bulb.GetComponentsInChildren<Renderer>(true);
+                var usedRenderers = new List<Renderer>();
+                var originals = new List<Material[]>();
+
                 for (int j = 0; j < renderers.Length; j++)
                 {
                     var renderer = renderers[j];
                     if (renderer == null) continue;
-                    var materials = renderer.materials;   // private instances, so other meshes keep their look
+                    var original = renderer.sharedMaterials;
+                    if (original == null || original.Length == 0) continue;
+                    var materials = (Material[])original.Clone();
+
+                    bool changed = false;
                     for (int k = 0; k < materials.Length; k++)
                     {
-                        var material = materials[k];
-                        if (material == null || !material.HasProperty("_EmissionColor")) continue;
-                        lamp.Materials.Add(material);
-                        lamp.BaseEmissions.Add(material.GetColor("_EmissionColor"));
+                        var source = materials[k];
+                        if (source == null || !source.HasProperty("_EmissionColor")) continue;
+
+                        int key = source.GetInstanceID();
+                        Material clone;
+                        if (!_clones.TryGetValue(key, out clone) || clone == null)
+                        {
+                            clone = new Material(source);
+                            clone.name = source.name + " (StreetlightColor)";
+                            _clones[key] = clone;
+                            _cloneEmissions[key] = source.GetColor("_EmissionColor");
+                            _cloneBaseLights[key] = light.color;
+                        }
+
+                        materials[k] = clone;
+                        if (!lamp.CloneIds.Contains(key)) lamp.CloneIds.Add(key);
+                        changed = true;
+                    }
+
+                    if (changed)
+                    {
+                        originals.Add(original);
+                        renderer.sharedMaterials = materials;
+                        usedRenderers.Add(renderer);
                     }
                 }
 
+                lamp.Renderers = usedRenderers.ToArray();
+                lamp.Originals = originals.ToArray();
                 _lamps[id] = lamp;
                 added++;
             }
@@ -226,11 +271,13 @@ namespace StreetlightColor
             if (added > 0 && !_loggedApply)
                 Plugin.Log.LogInfo("tracking " + _lamps.Count + " street lamps");
 
-            // Drop references to lamps destroyed by a scene change.
+            // Drop references to lamps destroyed by a scene change or an unloaded road chunk.
             _dead.Clear();
             foreach (var pair in _lamps)
                 if (pair.Value.Light == null) _dead.Add(pair.Key);
             for (int i = 0; i < _dead.Count; i++) _lamps.Remove(_dead[i]);
+
+            if (_dead.Count > 0) ReleaseUnusedClones();
             return added;
         }
 
@@ -277,32 +324,34 @@ namespace StreetlightColor
             if (_lamps.Count == 0) Scan();
             Color tint = new Color(r / 255f, g / 255f, b / 255f, 1f);
             int applied = 0;
+
             foreach (var pair in _lamps)
             {
                 var lamp = pair.Value;
                 if (lamp.Light == null) continue;
-
                 lamp.Light.color = tint;
-
-                for (int i = 0; i < lamp.Materials.Count; i++)
-                {
-                    var material = lamp.Materials[i];
-                    if (material == null) continue;
-                    Color baseEmission = lamp.BaseEmissions[i];
-                    Color hdr = new Color(
-                        baseEmission.r * Gain(tint.r, lamp.BaseLightColor.r),
-                        baseEmission.g * Gain(tint.g, lamp.BaseLightColor.g),
-                        baseEmission.b * Gain(tint.b, lamp.BaseLightColor.b),
-                        baseEmission.a);
-                    material.SetColor("_EmissionColor", hdr);
-                }
                 applied++;
+            }
+
+            foreach (var pair in _clones)
+            {
+                var clone = pair.Value;
+                if (clone == null) continue;
+                Color baseEmission = _cloneEmissions[pair.Key];
+                Color baseLight = _cloneBaseLights[pair.Key];
+                Color hdr = new Color(
+                    baseEmission.r * Gain(tint.r, baseLight.r),
+                    baseEmission.g * Gain(tint.g, baseLight.g),
+                    baseEmission.b * Gain(tint.b, baseLight.b),
+                    baseEmission.a);
+                clone.SetColor("_EmissionColor", hdr);
             }
 
             if (!_loggedApply && applied > 0)
             {
                 _loggedApply = true;
-                Plugin.Log.LogInfo("applied RGB " + r + "," + g + "," + b + " to " + applied + " street lamps");
+                Plugin.Log.LogInfo("applied RGB " + r + "," + g + "," + b + " to " + applied +
+                    " street lamps (" + _clones.Count + " shared bulb material(s))");
             }
         }
 
@@ -323,10 +372,44 @@ namespace StreetlightColor
             {
                 var lamp = pair.Value;
                 if (lamp.Light != null) lamp.Light.color = lamp.BaseLightColor;
-                for (int i = 0; i < lamp.Materials.Count; i++)
-                    if (lamp.Materials[i] != null) lamp.Materials[i].SetColor("_EmissionColor", lamp.BaseEmissions[i]);
+                if (lamp.Renderers == null) continue;
+                for (int i = 0; i < lamp.Renderers.Length; i++)
+                    if (lamp.Renderers[i] != null) lamp.Renderers[i].sharedMaterials = lamp.Originals[i];
             }
-            Plugin.Log.LogInfo("disabled: restored the game's lamp colours");
+
+            DestroyClones();
+            _lamps.Clear();
+            _loggedApply = false;
+            Plugin.Log.LogInfo("disabled: restored the game's lamp colours and released the material copies");
+        }
+
+        /// <summary>Drops clones no active lamp refers to (a road chunk unloaded, or a lamp changed prefab).</summary>
+        private void ReleaseUnusedClones()
+        {
+            var used = new List<int>();
+            foreach (var pair in _lamps)
+                foreach (int id in pair.Value.CloneIds) if (!used.Contains(id)) used.Add(id);
+
+            _dead.Clear();
+            foreach (var pair in _clones)
+                if (!used.Contains(pair.Key)) _dead.Add(pair.Key);
+            for (int i = 0; i < _dead.Count; i++)
+            {
+                int key = _dead[i];
+                if (_clones[key] != null) UnityEngine.Object.Destroy(_clones[key]);
+                _clones.Remove(key);
+                _cloneEmissions.Remove(key);
+                _cloneBaseLights.Remove(key);
+            }
+        }
+
+        private void DestroyClones()
+        {
+            foreach (var pair in _clones)
+                if (pair.Value != null) UnityEngine.Object.Destroy(pair.Value);
+            _clones.Clear();
+            _cloneEmissions.Clear();
+            _cloneBaseLights.Clear();
         }
 
         private static int Clamp(int value)

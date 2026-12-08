@@ -48,30 +48,33 @@ material._EmissionColor = original emission * (configured RGB / original light c
 ```
 
 At the default RGB the emission is exactly the vanilla value per channel. For custom colours the bulb keeps its
-original HDR brightness, so cyan/red/purple still glow instead of turning muddy. Each bulb gets a private material
-instance (`Izzo (Instance)`), so no other mesh using `Izzo` is tinted. No Harmony patches, no game files, no saves.
+original HDR brightness, so cyan/red/purple still glow instead of turning muddy.
+
+Every bulb that uses the same source material shares **one** private copy (`Izzo (StreetlightColor)`), not one per
+lamp, and no other mesh using `Izzo` is tinted. The copy is destroyed when the lamps go away, when the mod is
+disabled, or when a scene loads; the mod also releases copies left behind by an unloaded road chunk. No Harmony
+patches, no game files, no saves.
 
 New road chunks: a once-a-second scan finds new lamps and colours them. Scene loads rebuild the runner through a
-static `sceneLoaded` callback and forget the old world's lamps. Turning `Enabled` off restores the original light
-colour and emission on every tracked lamp.
+static `sceneLoaded` callback and drop the old world's lamps and material copies. Turning `Enabled` off restores
+the original light colour, puts the original materials back and destroys the copies.
 
 ## Install
 
-Installed at:
+Unzip `StreetlightColor-0.1.0.zip` into the game root (the folder containing `TheLongDrive.exe`). It adds:
 
 ```
-F:\app\steam\steamapps\common\The Long Drive\BepInEx\plugins\StreetlightColor\StreetlightColor.dll
+<game folder>\BepInEx\plugins\StreetlightColor\StreetlightColor.dll
 ```
 
-Unzip `dist\StreetlightColor-0.1.0.zip` into the game root, or drop the DLL into any one subfolder of
-`BepInEx\plugins\`. Do not install two copies.
+You can also drop the DLL into any one subfolder of `BepInEx\plugins\`. Do not install two copies.
 
 Check `BepInEx\LogOutput.log` for:
 
 ```
 [Info   :Streetlight Color] Streetlight Color 0.1.0 loaded: RGB 0,200,255
 [Info   :Streetlight Color] tracking 54 street lamps
-[Info   :Streetlight Color] applied RGB 0,200,255 to 54 street lamps
+[Info   :Streetlight Color] applied RGB 0,200,255 to 54 street lamps (1 shared bulb material(s))
 ```
 
 ## Multiplayer

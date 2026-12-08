@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 function Find-GameDir {
   if ($GameDir -and (Test-Path (Join-Path $GameDir 'TheLongDrive.exe'))) { return $GameDir }
   $candidates = @()
-  $candidates += 'F:\app\steam\steamapps\common\The Long Drive'
+  if ($env:TLD_GAME_DIR) { $candidates += $env:TLD_GAME_DIR }
   try {
     $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath
     if ($steam) {
