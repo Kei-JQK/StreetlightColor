@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- New lamps are picked up through the game's own lamp systems instead of a full scan every second:
+  a Harmony postfix on `mainscript.ChLights` (the day/night switch), and a small scene-light sample a few times a
+  second that only does the per-lamp work when an untracked street lamp turned up. A lamp is painted in the frame it
+  comes on, with no dusk delay.
+- RevaMP card integration hardened: the settings card is recognised by this mod's id instead of its title text,
+  and every patch is bound by parameter position instead of parameter name.
+- README: corrected the "what it changes" section (it claimed no game code was patched) and described the new
+  pickup path.
+- `build.ps1 -Deploy` stops a running The Long Drive first, because the game keeps the installed DLL locked.
+
 ## 0.2.0
 
 - The three RGB rows in the RevaMP settings card are now sliders with a gradient track and a numeric readout,

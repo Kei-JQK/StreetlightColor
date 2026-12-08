@@ -7,6 +7,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+function Stop-TldIfRunning {
+  $running = Get-Process -Name 'TheLongDrive' -ErrorAction SilentlyContinue
+  if (-not $running) { return }
+  "The Long Drive is running; stopping it before installing (it keeps the old DLL locked)."
+  $running | Stop-Process -Force
+  Start-Sleep -Seconds 2
+}
+
 function Find-GameDir {
   if ($GameDir -and (Test-Path (Join-Path $GameDir 'TheLongDrive.exe'))) { return $GameDir }
   $candidates = @()
@@ -73,6 +81,7 @@ if ($LASTEXITCODE -ne 0) { throw "compile failed ($LASTEXITCODE)" }
 "built: $dll  ({0:N0} bytes)" -f (Get-Item $dll).Length
 
 if ($Deploy) {
+  Stop-TldIfRunning
   $dst = Join-Path $game ('BepInEx\plugins\' + $DeployDir)
   New-Item -ItemType Directory -Force -Path $dst | Out-Null
   Copy-Item $dll $dst -Force
