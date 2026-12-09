@@ -523,8 +523,21 @@ namespace StreetlightColor
                 host.AddComponent<RefreshTicket>();
             }
 
-            private void OnEnable() { if (!Shown.Contains(this)) Shown.Add(this); }
-            private void OnDisable() { Shown.Remove(this); }
+            private void OnEnable()
+            {
+                if (!Shown.Contains(this)) Shown.Add(this);
+                Plugin.Red.SettingChanged += OnSetting; Plugin.Green.SettingChanged += OnSetting; Plugin.Blue.SettingChanged += OnSetting;
+                Redraw();
+            }
+
+            private void OnDisable()
+            {
+                Shown.Remove(this);
+                Plugin.Red.SettingChanged -= OnSetting; Plugin.Green.SettingChanged -= OnSetting; Plugin.Blue.SettingChanged -= OnSetting;
+            }
+
+            /// <summary>A value changed anywhere (slider, config file, another mod): redraw next frame.</summary>
+            private static void OnSetting(object sender, EventArgs e) { RefreshSoon(); }
 
             /// <summary>Writes the colour only when it differs from what the swatch shows.</summary>
             internal void Redraw()

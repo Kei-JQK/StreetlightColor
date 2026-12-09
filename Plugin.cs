@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
-using HarmonyLib;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -22,14 +20,12 @@ namespace StreetlightColor
     ///   material._EmissionColor  the HDR glow of the bulb itself, which the game's bloom
     ///                            turns into the bright halo around the lamp.
     ///
-    /// Street lamps run no per-frame script of their own, so nothing reports a newly loaded
-    /// road chunk: the mod looks at the lamps that are switched on at three moments instead
-    /// of once every second - after a scene load (inside the load, before the first frame is
-    /// drawn), at every change from day to night (mainscript.ChLights, which the game calls
-    /// when the lamps come on), and in a cheap check a few times a second that walks the
-    /// game's own lamp list and only works when that list has grown. Every bulb that uses the
-    /// same source material shares one private copy of it, released with the lamps. No game
-    /// files and no save data are touched.
+    /// The game does not report a newly loaded road chunk (its street lamps are not added to
+    /// mainscript.lights), so a cheap check a few times a second looks at the scene's lights:
+    /// a light seen before, street lamp or not, costs one dictionary lookup, and only a new
+    /// street lamp gets the per-lamp work. Lamps that went away with their chunk are dropped
+    /// every few seconds. Every bulb that uses the same source material shares one private
+    /// copy of it, released with the lamps. No game files and no save data are touched.
     /// </summary>
     [BepInPlugin(Guid, Name, Version)]
     public class Plugin : BaseUnityPlugin
@@ -95,7 +91,6 @@ namespace StreetlightColor
     {
         private static LampTinter _instance;
         private static bool _sceneHooked;
-        private static bool _patched;
         private static readonly List<int> Dead = new List<int>();
 
         private sealed class Lamp
@@ -109,6 +104,7 @@ namespace StreetlightColor
 
         private readonly List<Lamp> _lamps = new List<Lamp>();
         private readonly Dictionary<int, Lamp> _byLight = new Dictionary<int, Lamp>();
+        private readonly Dictionary<int, bool> _seen = new Dictionary<int, bool>();
 
         // One private copy per source bulb material, shared by every lamp that uses it.
         // Keyed by the source material's instance id.
@@ -122,9 +118,6 @@ namespace StreetlightColor
         private bool _loggedApply;
         private int _copiesFor = -1;       // lamp count the copies were last pruned for
 
-        private static readonly BindingFlags AnyMember =
-            BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-
         internal static void Install()
         {
             if (!_sceneHooked)
@@ -132,67 +125,12 @@ namespace StreetlightColor
                 _sceneHooked = true;
                 SceneManager.sceneLoaded += OnSceneLoaded;
             }
-            PatchLamps();
             Ensure();
-        }
-
-        /// <summary>
-        /// mainscript.ChLights(bool) is the game's day/night switch for the street lamps: the
-        /// postfix is where a newly lit road is picked up.
-        /// </summary>
-        private static void PatchLamps()
-        {
-            if (_patched) return;
-            _patched = true;
-            try
-            {
-                var chLights = FindMethod(typeof(mainscript), "ChLights", 1);
-                if (chLights == null)
-                {
-                    Plugin.Log.LogWarning("mainscript.ChLights not found; street lamps are found by the periodic check");
-                    return;
-                }
-
-                var harmony = new Harmony(Plugin.Guid + ".lamps");
-                harmony.Patch(chLights, postfix: PatchMethod(typeof(LampTinter), "OnChLights"));
-                Plugin.Log.LogInfo("hooked mainscript.ChLights: new lamps are tinted as night falls");
-            }
-            catch (Exception e)
-            {
-                Plugin.Log.LogWarning("could not hook mainscript.ChLights (" + e.GetType().Name + ": " + e.Message +
-                    "); street lamps are found by the periodic check");
-            }
-        }
-
-        /// <summary>The instance method of `type` with this name and parameter count (-1 = any).</summary>
-        internal static MethodInfo FindMethod(Type type, string name, int parameters)
-        {
-            var all = type.GetMethods(AnyMember);
-            for (int i = 0; i < all.Length; i++)
-                if (all[i].Name == name && (parameters < 0 || all[i].GetParameters().Length == parameters)) return all[i];
-            return null;
-        }
-
-        /// <summary>A private static method of `type` by name, as a Harmony patch.</summary>
-        private static HarmonyMethod PatchMethod(Type type, string name)
-        {
-            var found = FindMethod(type, name, -1);
-            if (found == null) throw new MissingMethodException(type.FullName + "." + name);
-            return new HarmonyMethod(found);
-        }
-
-        /// <summary>Harmony postfix of mainscript.ChLights: the lamps have just been switched.</summary>
-        private static void OnChLights()
-        {
-            var tinter = _instance;
-            if (tinter == null || !Plugin.Enabled.Value) return;
-            tinter.QueueLampsTonight();
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             RgbSettingsUi.Install();   // RevaMP may have loaded after this plugin's Awake
-            PatchLamps();
             if (_instance != null) _instance.ForgetScene();
             Ensure();
         }
@@ -203,6 +141,7 @@ namespace StreetlightColor
             DestroyCopies();
             _lamps.Clear();
             _byLight.Clear();
+            _seen.Clear();
             _lastR = _lastG = _lastB = -1;
             _nextCheck = 0f;
         }
@@ -259,10 +198,7 @@ namespace StreetlightColor
                 ApplyAll(r, g, b);
             }
 
-            // A few times a second, sample the scene's lights. This map's lamps never register in
-            // mainscript.lights, so the lamps themselves are the signal: the sample reads each
-            // light's transform chain and leaves the work over a lamp's materials to the walk
-            // below, which only runs when an untracked street lamp turned up.
+            // A few times a second, look for street lamps not tracked yet (QueueLampsTonight).
             if (Time.unscaledTime >= _nextCheck)
             {
                 _nextCheck = Time.unscaledTime + 0.25f;
@@ -274,29 +210,40 @@ namespace StreetlightColor
         /// Adds every street lamp that is switched on now: the game's own list first, then any
         /// active street lamp light it does not contain (a map that does not register them).
         /// </summary>
+        private float _nextPrune;
+
         private void QueueLampsTonight()
         {
-            var game = mainscript.s;
-            if (game != null && game.lights != null)
-            {
-                for (int i = 0; i < game.lights.Count; i++)
-                {
-                    var go = game.lights[i];
-                    if (go == null || !go.activeInHierarchy) continue;
-                    var lamp = go.GetComponent<kozlampa>();
-                    if (lamp == null || lamp.LLight == null) continue;
-                    Add(lamp.LLight);
-                }
-            }
-
+            // a light already known (a tracked lamp, or one already found not to be a street lamp) costs
+            // one dictionary lookup: no parent walk and no name strings
             var lights = UnityEngine.Object.FindObjectsOfType<Light>();
             for (int i = 0; i < lights.Length; i++)
             {
                 var light = lights[i];
-                if (light == null || !light.gameObject.activeInHierarchy) continue;
-                if (!IsStreetlight(light)) continue;
+                if (light == null) continue;
+                int id = light.GetInstanceID();
+                if (_byLight.ContainsKey(id) || _seen.ContainsKey(id)) continue;
+                if (!IsStreetlight(light)) { _seen[id] = true; continue; }
                 Add(light);
             }
+            if (_seen.Count > 4096) _seen.Clear();   // ids of destroyed lights pile up while driving
+
+            if (Time.unscaledTime >= _nextPrune)
+            {
+                _nextPrune = Time.unscaledTime + 5f;
+                for (int i = 0; i < _lamps.Count; i++)
+                    if (_lamps[i].Light == null) { Prune(); break; }
+            }
+        }
+
+        /// <summary>Drops destroyed lamps and releases copies nobody uses.</summary>
+        private void Prune()
+        {
+            for (int i = _lamps.Count - 1; i >= 0; i--)
+                if (_lamps[i].Light == null) _lamps.RemoveAt(i);
+            _byLight.Clear();
+            for (int i = 0; i < _lamps.Count; i++) _byLight[_lamps[i].Light.GetInstanceID()] = _lamps[i];
+            ReleaseUnusedCopies();
         }
 
         /// <summary>Tracks one lamp's light, if it is a street lamp not tracked yet.</summary>
@@ -489,6 +436,7 @@ namespace StreetlightColor
             DestroyCopies();
             _lamps.Clear();
             _byLight.Clear();
+            _seen.Clear();
             _loggedApply = false;
             Plugin.Log.LogInfo("disabled: restored the game's lamp colours and released the material copies");
         }
