@@ -63,16 +63,16 @@ are changed and no save data is touched.
 
 ### When new lamps are picked up
 
-Street lamps run no per-frame script of their own, so nothing reports a road chunk that just loaded. The mod looks at
-the lamps instead of polling the whole scene every second:
+The game does not report a road chunk that just loaded, and its street lamps are not added to `mainscript.lights`.
+So a few times a second the mod looks at the scene's lights:
 
-- **at nightfall:** a Harmony postfix on `mainscript.ChLights`, the game's day/night switch for the lamps;
-- **a few times a second:** a small sample of the scene's lights, which leaves the work over a lamp's materials to
-  the walk that only runs when an untracked street lamp turned up;
-- **after a scene load:** the runner is rebuilt from the `sceneLoaded` callback and the sample starts again at once.
+- **a light it has seen before,** street lamp or not, costs one dictionary lookup: no parent walk, no name strings;
+- **a new street lamp** gets the per-lamp work and is painted at once;
+- **every few seconds,** lamps destroyed with their road chunk are dropped, and the material copy goes when no lamp
+  uses it;
+- **after a scene load,** the runner is rebuilt from the `sceneLoaded` callback and starts again at once.
 
-A lamp is painted in the frame it comes on, so there is no dusk delay and the periodic work is one question about
-the lights, not a 54-lamp pass.
+A lamp that switches on at dusk shows the colour within a quarter of a second.
 
 Turning `Enabled` off restores the original light colour, puts the original materials back and destroys the copies.
 
@@ -90,7 +90,6 @@ No separate Harmony download is needed: the patches use the `0Harmony.dll` that 
 Check `BepInEx\LogOutput.log` for:
 
 ```
-[Info   :Streetlight Color] hooked mainscript.ChLights: new lamps are tinted as night falls
 [Info   :Streetlight Color] RGB sliders and colour preview installed into the RevaMP settings card
 [Info   :Streetlight Color] Streetlight Color 0.3.0 loaded: RGB 0,200,255
 [Info   :Streetlight Color] applied RGB 0,200,255 to 54 street lamps (1 shared bulb material(s))
